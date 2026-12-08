@@ -98,7 +98,7 @@ const server = createServer((req, res) => {
     await service.locator('[name=enabled]').selectOption('true');
     await service.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await service.getByText('Сохранено на этом компьютере.', { exact: false }).waitFor();
-    await service.screenshot({ path: 'shots/10-local-settings.png' });
+    await service.screenshot({ path: 'shots/10-local-settings.png', fullPage: true });
     await service.getByRole('button', { name: 'Назад', exact: true }).click();
     const onDisk = JSON.parse(readFileSync(join(process.env.ProgramData, 'MaximaKiosk', 'config.json'), 'utf8'));
     assert.equal(onDisk.screensaver.sources[0].itemId, 'a'.repeat(32));
@@ -155,10 +155,9 @@ const server = createServer((req, res) => {
     const second = await electron.launch({ executablePath: 'C:\\Program Files\\MaximaKiosk\\MaximaKiosk.exe', timeout: 60000 });
     try {
       const secondMain = await second.firstWindow();
-      await second.evaluate(async ({ BrowserWindow, app, powerMonitor }) => {
-        powerMonitor.getSystemIdleTime = () => 0;
-        await BrowserWindow.getAllWindows()[0].loadFile(app.getAppPath() + '/pages/offline.html');
-      });
+      await second.evaluate(({ powerMonitor }) => { powerMonitor.getSystemIdleTime = () => 0; });
+      // Не конкурировать со штатным openKiosk: годится сайт или его локальная страница ожидания.
+      await secondMain.locator('body').waitFor({ state: 'visible', timeout: 30000 });
       const reopened = second.waitForEvent('window');
       for (let i = 0; i < 5; i++) await secondMain.mouse.click(30, 30);
       const secondService = await reopened;
