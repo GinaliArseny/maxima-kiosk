@@ -78,4 +78,5 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/app-v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME "app/release/MaximaKiosk-Setup-${{ steps.ver.outputs.version }}.exe" deploy/kiosk-update-0.2.2.md --title "Программа-киоск ${{ steps.ver.outputs.version }}" --notes "Настройки заставки целиком в EXE после PIN: Jellyfin, ссылки, время простоя, Сохранить и проверить. Плейлист из старого локального кэша переносится автоматически. Обновление поверх 0.2.1. Без автозапуска и скриптов."
+        run: |
+          gh release create $env:GITHUB_REF_NAME "app/release/MaximaKiosk-Setup-${{ steps.ver.outputs.version }}.exe" deploy/kiosk-update-0.2.2.md --title "Программа-киоск ${{ steps.ver.outputs.version }}" --notes "Настройки заставки целиком в EXE после PIN: Jellyfin, ссылки, время простоя, Сохранить и проверить. Плейлист из старого локального кэша переносится автоматически. Обновление поверх 0.2.1. Без автозапуска и скриптов."
