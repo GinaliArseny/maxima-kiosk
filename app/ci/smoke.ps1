@@ -7,7 +7,7 @@ param(
   [Parameter(Mandatory)] [string] $NewInstaller,
   [Parameter(Mandatory)] [string] $NewVersion,
   [string] $IntermediateInstaller,
-  [string] $OldVersion = '0.1.3',
+  [string] $OldVersion = '0.2.1',
   [string] $ShotsDir = "$PWD\shots"
 )
 $ErrorActionPreference = 'Stop'
@@ -41,12 +41,16 @@ if ((Installed-Version) -ne $OldVersion) { throw "Не установилась 
 node ./ci/seed-config.cjs
 if ($LASTEXITCODE -ne 0) { throw 'Не удалось подготовить настройки' }
 $config = "$env:ProgramData\MaximaKiosk\config.json"
-$configHash = (Get-FileHash $config).Hash
+$original = Get-Content $config -Raw | ConvertFrom-Json
+function Assert-Identity {
+  $now = Get-Content $config -Raw | ConvertFrom-Json
+  if ($now.pinHash -ne $original.pinHash -or $now.kioskUrl -ne $original.kioskUrl -or ($now.jellyfin | ConvertTo-Json -Compress) -ne ($original.jellyfin | ConvertTo-Json -Compress)) { throw 'Изменились PIN, адрес стенда или авторизация Jellyfin' }
+}
 Write-Host "  стоит: $(Installed-Version)"
 if ($IntermediateInstaller) {
   Install $IntermediateInstaller
   if ((Installed-Version) -ne '0.1.5') { throw 'Не установилась 0.1.5 поверх 0.1.3' }
-  if ((Get-FileHash $config).Hash -ne $configHash) { throw 'Промежуточное обновление изменило настройки' }
+  Assert-Identity
 }
 Install $NewInstaller
 $v = Installed-Version
@@ -72,8 +76,8 @@ Add-Type -AssemblyName System.Windows.Forms
 Start-Sleep 5
 Shot '3-after-emergency'
 if (Kiosk-Running) { throw 'Ctrl+Alt+Shift+Q не закрыл программу' }
-if ((Get-FileHash $config).Hash -ne $configHash) { throw 'Обновление изменило PIN или настройки Jellyfin' }
+Assert-Identity
 node ./ci/screensaver-smoke.cjs
 if ($LASTEXITCODE -ne 0) { throw 'Проверка диагностики заставки не прошла' }
-if ((Get-FileHash $config).Hash -ne $configHash) { throw 'Проверка изменила настройки' }
+Assert-Identity
 Write-Host "✓ Обновление с $OldVersion, сохранение настроек, выход и проверка заставки прошли"

@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { screensaverSchema, type Screensaver } from '../../src/data/schema';
 export type { Screensaver };
-export interface SettingsResult { settings: Screensaver | null; source: 'server' | 'cache' | 'none'; note?: string }
+export interface SettingsResult { settings: Screensaver | null; source: 'server' | 'cache' | 'none' | 'local'; note?: string }
 function readCache(path: string): Screensaver | null {
   try { return screensaverSchema.parse(JSON.parse(readFileSync(path, 'utf-8'))); } catch { return null; }
 }

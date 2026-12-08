@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
+import { screensaverSchema } from '../../src/data/schema';
 
 export const DEFAULT_KIOSK_URL = 'https://kiosk.339933.net/';
 
@@ -8,6 +9,8 @@ export const localConfigSchema = z.object({
   kioskUrl: z.string().url().default(DEFAULT_KIOSK_URL),
   /** Нет → первый запуск: сервисное меню просит задать PIN. */
   pinHash: z.string().optional(),
+  /** С версии 0.2.2 настройки заставки принадлежат этому компьютеру. */
+  screensaver: screensaverSchema.optional(),
   /** Доступ к Jellyfin пользователем «kiosk» (не ключом API — он даёт права администратора). */
   jellyfin: z
     .object({
@@ -37,7 +40,7 @@ export function loadConfig(path: string): LocalConfig {
     const res = localConfigSchema.shape[key].safeParse(raw[key]);
     return res.success ? res.data : undefined;
   };
-  return localConfigSchema.parse({ kioskUrl: field('kioskUrl'), pinHash: field('pinHash'), jellyfin: field('jellyfin') });
+  return localConfigSchema.parse({ kioskUrl: field('kioskUrl'), pinHash: field('pinHash'), jellyfin: field('jellyfin'), screensaver: field('screensaver') });
 }
 
 export function saveConfig(path: string, cfg: LocalConfig): void {

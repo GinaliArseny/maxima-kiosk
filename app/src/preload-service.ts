@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('kiosk', {
   setPin: (pin: string) => ipcRenderer.invoke('service:set-pin', pin),
   action: (name: ServiceAction) => ipcRenderer.invoke('service:action', name),
   protections: () => ipcRenderer.invoke('service:protections'),
+  saverSettings: () => ipcRenderer.invoke('service:saver-settings'),
+  saveSaverSettings: (cfg: unknown) => ipcRenderer.invoke('service:save-saver-settings', cfg),
   jellyfin: () => ipcRenderer.invoke('service:jellyfin'),
   saveJellyfin: (cfg: unknown) => ipcRenderer.invoke('service:save-jellyfin', cfg),
   testScreensaver: () => ipcRenderer.invoke('service:test-screensaver'),

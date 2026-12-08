@@ -24,12 +24,10 @@ const server = createServer((req, res) => {
       globalThis.__ciIdle = 0;
       powerMonitor.getSystemIdleTime = () => globalThis.__ciIdle;
       globalThis.__ciMode = 'password';
+      globalThis.__settingsCalls = 0;
       globalThis.fetch = async (input) => {
         const u = new URL(String(input));
-        if (u.pathname.endsWith('/screensaver.json')) {
-          if (globalThis.__ciMode === 'settings404') return new Response('', { status: 404 });
-          return Response.json({ enabled: globalThis.__ciMode === 'auto', idleMinutes: 1, muted: true, sources: [{ itemId: 'a'.repeat(32) }] });
-        }
+        if (u.pathname.endsWith('/screensaver.json')) { globalThis.__settingsCalls++; throw Error('Сервер настроек недоступен'); }
         if (u.pathname === '/System/Info/Public') return Response.json({});
         if (u.pathname === '/Users/AuthenticateByName') return globalThis.__ciMode === 'password' ? new Response('', { status: 401 }) : Response.json({ AccessToken: 'ci-token', User: { Id: 'ci' } });
         if (u.pathname === '/Items') return Response.json({ Items: globalThis.__ciMode === 'empty' ? [] : [{ Id: 'a'.repeat(32), Name: 'Проверочное видео', Type: 'Video' }] });
@@ -46,12 +44,22 @@ const server = createServer((req, res) => {
     await service.getByRole('heading', { name: 'Введите PIN', exact: true }).waitFor();
     await assert.rejects(service.evaluate(() => window.kiosk.testScreensaver()), /нужен PIN/);
     await assert.rejects(service.evaluate(() => window.kiosk.exportLog()), /нужен PIN/);
+    await assert.rejects(service.evaluate(() => window.kiosk.saverSettings()), /нужен PIN/);
+    await assert.rejects(service.evaluate(() => window.kiosk.saveSaverSettings({})), /нужен PIN/);
     for (const digit of '2468') await service.getByRole('button', { name: digit, exact: true }).click();
     await service.getByRole('button', { name: 'OK', exact: true }).click();
     await service.getByRole('button', { name: 'Проверить заставку', exact: true }).waitFor();
     await service.screenshot({ path: 'shots/4-service-menu.png' });
-    // PIN реально прочитан из старого файла после обновления, тест без ожидания запускается кнопкой.
-    await service.getByRole('button', { name: 'Проверить заставку', exact: true }).click();
+    // Старый кэш перенёсся, пароль не отдан renderer. Меняем ссылку через настоящую форму.
+    const initial = await service.evaluate(() => window.kiosk.saverSettings());
+    assert.equal(initial.sources[0].itemId, 'b'.repeat(32)); assert(!('password' in initial));
+    await service.getByRole('button', { name: 'Заставка: настройки', exact: true }).click();
+    await service.locator('[name=links]').fill('https://foreign.test/web/#/details?id=' + 'a'.repeat(32));
+    await service.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await service.getByText('Строка 1: ссылка относится к другому серверу.', { exact: false }).waitFor();
+    assert.equal((await service.evaluate(() => window.kiosk.saverSettings())).sources[0].itemId, 'b'.repeat(32));
+    await service.locator('[name=links]').fill('http://127.0.0.1:18996/web/#/homevideos?topParentId=' + 'a'.repeat(32) + '&ApiKey=ci-source-secret');
+    await service.getByRole('button', { name: 'Сохранить и проверить', exact: true }).click();
     await service.getByRole('heading', { name: 'Результат проверки заставки' }).waitFor();
     assert.match(await service.locator('body').innerText(), /неверный пользователь или пароль/);
     await service.screenshot({ path: 'shots/5-password-diagnostic.png' });
@@ -83,6 +91,19 @@ const server = createServer((req, res) => {
     assert.doesNotMatch(report, /ci-token|ci-fake-password|ApiKey=/);
     await service.screenshot({ path: 'shots/8-media-error.png' });
     await service.getByRole('button', { name: 'Назад в меню' }).click();
+    // Включаем автоматический режим локально; сервер настроек всё время недоступен.
+    await service.getByRole('button', { name: 'Заставка: настройки', exact: true }).click();
+    assert.match(await service.locator('[name=links]').inputValue(), /id=aaaaaaaa/);
+    assert.equal(await service.locator('[name=password]').inputValue(), '');
+    await service.locator('[name=enabled]').selectOption('true');
+    await service.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await service.getByText('Сохранено на этом компьютере.', { exact: false }).waitFor();
+    await service.screenshot({ path: 'shots/10-local-settings.png' });
+    await service.getByRole('button', { name: 'Назад', exact: true }).click();
+    const onDisk = JSON.parse(readFileSync(join(process.env.ProgramData, 'MaximaKiosk', 'config.json'), 'utf8'));
+    assert.equal(onDisk.screensaver.sources[0].itemId, 'a'.repeat(32));
+    assert.equal(onDisk.screensaver.enabled, true);
+    assert.doesNotMatch(JSON.stringify(onDisk), /ci-source-secret/);
     // Автоматический запуск: ждём только опроса (5 с), системный простой подменён.
     badVideo = false;
     const autoWindow = app.waitForEvent('window', { timeout: 20000 });
@@ -118,7 +139,7 @@ const server = createServer((req, res) => {
     assert.match(saved, /manual-\d+/); assert.match(saved, /auto-\d+/);
     assert.match(saved, /saver.playback.playing/); assert.match(saved, /saver.playback.error/);
     assert.match(saved, /неверный пользователь или пароль/); assert.match(saved, /idle.state/);
-    assert.doesNotMatch(saved, /ci-token|ci-fake-password|ApiKey=|http:\/\/127|Проверочное видео/);
+    assert.doesNotMatch(saved, /ci-token|ci-fake-password|ci-source-secret|ApiKey=|http:\/\/127|Проверочное видео/);
     const rows = saved.split('\n').filter(x => x.startsWith('{')).map(x => JSON.parse(x));
     assert(rows.some(x => x.attempt?.startsWith('auto-') && x.event === 'saver.playback.playing'));
     await service.screenshot({ path: 'shots/9-export-report.png' });
@@ -127,9 +148,29 @@ const server = createServer((req, res) => {
     await service.getByRole('button', { name: 'Сохранить отчёт', exact: true }).click();
     await service.getByText('Сохранение отменено.', { exact: true }).waitFor();
     await service.getByRole('button', { name: 'Назад в меню' }).click();
+    assert.equal(await app.evaluate(() => globalThis.__settingsCalls), 0, 'Заставка не должна обращаться к веб-админке');
     const closed = app.waitForEvent('close', { timeout: 15000 });
     await service.getByRole('button', { name: 'Выйти на рабочий стол' }).click();
     await closed;
+    const second = await electron.launch({ executablePath: 'C:\\Program Files\\MaximaKiosk\\MaximaKiosk.exe', timeout: 60000 });
+    try {
+      const secondMain = await second.firstWindow();
+      await second.evaluate(async ({ BrowserWindow, app, powerMonitor }) => {
+        powerMonitor.getSystemIdleTime = () => 0;
+        await BrowserWindow.getAllWindows()[0].loadFile(app.getAppPath() + '/pages/offline.html');
+      });
+      const reopened = second.waitForEvent('window');
+      for (let i = 0; i < 5; i++) await secondMain.mouse.click(30, 30);
+      const secondService = await reopened;
+      await secondService.getByRole('heading', { name: 'Введите PIN', exact: true }).waitFor();
+      for (const digit of '2468') await secondService.getByRole('button', { name: digit, exact: true }).click();
+      await secondService.getByRole('button', { name: 'OK', exact: true }).click();
+      const state = await secondService.evaluate(() => window.kiosk.saverSettings());
+      assert.equal(state.sources[0].itemId, 'a'.repeat(32)); assert.equal(state.enabled, true);
+      const exited = second.waitForEvent('close');
+      await secondService.getByRole('button', { name: 'Выйти на рабочий стол' }).click();
+      await exited;
+    } finally { await second.close().catch(() => {}); }
     console.log('✓ PIN сохранён; ручная диагностика ошибок, реальное видео, автоматический запуск, журнал и экспорт проверены');
   } catch (err) {
     if (service && !service.isClosed()) await service.screenshot({ path: 'shots/diagnostic-failure.png' }).catch(() => {});

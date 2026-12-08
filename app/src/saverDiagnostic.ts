@@ -20,11 +20,11 @@ export async function prepareSaver(o: {
     if (result.note) add(result.settings ? 'warn' : 'error', result.note);
     if (!result.settings) return { report };
     const s = result.settings;
-    add(result.source === 'cache' ? 'warn' : 'ok', result.source === 'cache' ? 'Используется последняя локальная копия настроек.' : 'Настройки получены с сервера.');
-    add(s.enabled ? 'ok' : 'warn', s.enabled ? `Автозапуск: через ${s.idleMinutes} мин. простоя.` : 'Автозапуск выключен в веб-админке. Ручная проверка доступна.');
+    add(result.source === 'cache' ? 'warn' : 'ok', result.source === 'local' ? 'Настройки взяты с этого компьютера. Веб-админка для заставки не используется.' : result.source === 'cache' ? 'Используется последняя локальная копия настроек.' : 'Настройки получены с сервера.');
+    add(s.enabled ? 'ok' : 'warn', s.enabled ? `Автозапуск: через ${s.idleMinutes} мин. простоя.` : 'Автозапуск выключен в настройках заставки. Ручная проверка доступна.');
     if (!s.enabled && !o.manual) return { report };
-    if (!s.sources.length) { add('error', 'Не выбрано ни одного видео или плейлиста. Добавьте ссылку и сохраните «Заставку» в веб-админке.'); return { report }; }
-    if (!o.jellyfin) { add('error', 'Доступ к Jellyfin не настроен. Откройте «Заставка: Jellyfin», введите адрес, логин и пароль, затем сохраните.'); return { report }; }
+    if (!s.sources.length) { add('error', 'Не выбрано ни одного видео или плейлиста. Добавьте ссылку в «Заставка: настройки» на этом компьютере.'); return { report }; }
+    if (!o.jellyfin) { add('error', 'Доступ к Jellyfin не настроен. Откройте «Заставка: настройки», введите адрес, логин и пароль, затем сохраните.'); return { report }; }
     const jf = new JellyfinClient({ ...o.jellyfin, fetch: o.fetch });
     stage = 'Подключение к Jellyfin'; add('info', 'Проверяем внутренний и запасной адреса Jellyfin…');
     const base = await jf.resolveBase();

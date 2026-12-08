@@ -1,3 +1,4 @@
+import type { SaverFormState } from './localSaver';
 import type { DiagnosticLine } from './saverDiagnostic';
 /** Сервисное окно: PIN-пад и меню обслуживания. Чистый DOM, без фреймворков. */
 interface KioskApi {
@@ -6,6 +7,8 @@ interface KioskApi {
   setPin: (pin: string) => Promise<{ ok: boolean; error?: string }>;
   action: (name: 'relaunch' | 'game-login' | 'desktop' | 'shutdown') => Promise<void>;
   protections: () => Promise<{ name: string; ok: boolean }[]>;
+  saverSettings: () => Promise<SaverFormState & { note?: string }>;
+  saveSaverSettings: (cfg: unknown) => Promise<{ ok: boolean; error?: string }>;
   jellyfin: () => Promise<{ internalUrl?: string; externalUrl?: string; user?: string }>;
   saveJellyfin: (cfg: unknown) => Promise<{ ok: boolean; error?: string }>;
   testScreensaver: () => Promise<DiagnosticLine[]>;
@@ -35,7 +38,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return node;
 }
 const button = (text: string, onclick: () => void, cls = '') => el('button', { textContent: text, onclick, className: cls, type: 'button' });
-const show = (...kids: Node[]) => root.replaceChildren(...kids);
+const show = (...kids: Node[]) => { root.replaceChildren(...kids); document.documentElement.scrollTop = document.body.scrollTop = 0; };
 
 /** PIN-пад: цифры кнопками, своя «клавиатура» — системная экранная не нужна. */
 function pinPad(title: string, onDone: (pin: string) => void, note = '') {
@@ -83,34 +86,58 @@ async function protections() {
 }
 
 async function jellyfinForm() {
-  const cur = await kiosk.jellyfin();
+  let cur: SaverFormState & { note?: string };
+  try { cur = await kiosk.saverSettings(); }
+  catch { show(el('p', { className: 'note', textContent: 'Не удалось прочитать настройки. Откройте меню ещё раз.' }), button('Назад', menu, 'wide')); return; }
   const field = (label: string, name: string, value = '', type = 'text') => {
     const input = document.createElement('input');
     Object.assign(input, { name, value, type });
     input.setAttribute('autocomplete', 'off');
+    if (name === 'idleMinutes') { input.min = '1'; input.max = '60'; input.step = '1'; }
     return el('label', { className: 'field' }, label, input);
   };
-  const msg = el('p', { className: 'note' });
+  const choice = (label: string, name: string, value: boolean, yes: string, no: string) => {
+    const select = document.createElement('select');
+    select.name = name;
+    select.append(new Option(yes, 'true'), new Option(no, 'false'));
+    select.value = String(value);
+    return el('label', { className: 'field' }, label, select);
+  };
+  const msg = el('p', { className: 'note', textContent: cur.note ?? '' });
+  const links = document.createElement('textarea');
+  Object.assign(links, { name: 'links', value: cur.links, rows: 3, placeholder: 'Вставьте ссылку из Jellyfin. Несколько ссылок — каждая с новой строки.' });
   const form = document.createElement('form');
+  const saveButton = el('button', { type: 'submit', className: 'wide', textContent: 'Сохранить' });
+  const testButton = el('button', { type: 'submit', className: 'primary wide', textContent: 'Сохранить и проверить' });
   form.append(
-    field('Адрес Jellyfin в сети', 'internalUrl', cur.internalUrl ?? 'http://192.168.100.100:8096'),
-    field('Внешний адрес (запасной)', 'externalUrl', cur.externalUrl ?? ''),
-    field('Пользователь Jellyfin', 'user', cur.user ?? 'kiosk'),
-    field('Пароль', 'password', '', 'password'),
-    el('button', { type: 'submit', className: 'primary wide', textContent: 'Сохранить' }),
+    field('Основной адрес Jellyfin', 'internalUrl', cur.internalUrl || 'http://192.168.100.100:8096'),
+    field('Запасной адрес Jellyfin (необязательно)', 'externalUrl', cur.externalUrl),
+    field('Пользователь Jellyfin', 'user', cur.user || 'kiosk'),
+    field(cur.hasPassword ? 'Пароль (пусто — оставить сохранённый)' : 'Пароль Jellyfin', 'password', '', 'password'),
+    el('label', { className: 'field' }, 'Ссылки на плейлист, библиотеку или видео', links),
+    el('p', { className: 'note small', textContent: 'Откройте нужный плейлист или библиотеку в Jellyfin и скопируйте адрес целиком. Подходят details?id=…, homevideos?topParentId=… и ссылки на скачивание. Ссылки должны вести на один из серверов, указанных выше.' }),
+    choice('Заставка при бездействии', 'enabled', cur.enabled, 'Включена', 'Выключена'),
+    field('Через сколько минут бездействия', 'idleMinutes', String(cur.idleMinutes), 'number'),
+    choice('Звук', 'muted', cur.muted, 'Без звука', 'Со звуком'),
+    msg, saveButton, testButton,
   );
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (saveButton.disabled) return;
+    const test = (e as SubmitEvent).submitter === testButton;
     const data = Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
-    const res = await kiosk.saveJellyfin({
-      internalUrl: data.internalUrl,
-      externalUrl: data.externalUrl || undefined,
-      user: data.user,
-      password: data.password,
-    });
-    msg.textContent = res.ok ? 'Сохранено' : (res.error ?? 'Ошибка');
+    saveButton.disabled = testButton.disabled = true;
+    try {
+      const res = await kiosk.saveSaverSettings({ ...data, enabled: data.enabled === 'true', muted: data.muted === 'true', idleMinutes: Number(data.idleMinutes) });
+      if (!res.ok) { msg.textContent = res.error ?? 'Не удалось сохранить настройки.'; msg.scrollIntoView({ block: 'center' }); return; }
+      msg.textContent = 'Сохранено на этом компьютере. Можно проверить сразу.';
+      // Пароль не оставляем в открытом поле после записи.
+      (form.elements.namedItem('password') as HTMLInputElement).value = '';
+      if (test) await testScreensaver();
+    } catch { msg.textContent = 'Не удалось сохранить настройки. Повторите попытку.'; }
+    finally { saveButton.disabled = testButton.disabled = false; }
   };
-  show(el('h1', { textContent: 'Заставка: доступ к Jellyfin' }), el('p', { className: 'note', textContent: 'Нужна клавиатура (USB или удалённый доступ). Пароль не показывается и хранится только на этом компьютере.' }), form, msg, button('Назад', menu, 'muted wide'));
+  show(el('h1', { textContent: 'Заставка: настройки' }), el('p', { className: 'note small', textContent: 'Все настройки сохраняются только на этом киоске. Изменения заставки в веб-админке сюда не поступают.' }), form, button('Назад', menu, 'muted wide'));
 }
 
 async function testScreensaver() {
@@ -134,7 +161,7 @@ async function testScreensaver() {
     el('p', { className: summary?.level === 'error' ? 'note bad' : 'note', textContent: summary?.text ?? 'Проверка завершена.' }), list,
     button('Проверить ещё раз', () => void testScreensaver(), 'primary wide'),
     button('Сохранить отчёт', () => void exportLog(), 'wide'),
-    button('Настроить Jellyfin', () => void jellyfinForm(), 'wide'), button('Назад в меню', menu, 'muted wide'));
+    button('Настроить заставку', () => void jellyfinForm(), 'wide'), button('Назад в меню', menu, 'muted wide'));
 }
 
 async function exportLog() {
@@ -160,7 +187,7 @@ function menu() {
       button('Перезапустить киоск', () => void kiosk.action('relaunch')),
       button('Войти в игру заново', () => void kiosk.action('game-login')),
       button('Сменить PIN', () => setPinFlow(menu)),
-      button('Заставка: Jellyfin', () => void jellyfinForm()),
+      button('Заставка: настройки', () => void jellyfinForm()),
       button('Проверить заставку', () => void testScreensaver(), 'primary'),
       button('Сохранить отчёт', () => void exportLog()),
       button('Состояние защиты', () => void protections()),

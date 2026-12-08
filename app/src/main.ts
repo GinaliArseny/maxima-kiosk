@@ -13,7 +13,8 @@ import { DiagnosticLog } from './diagnosticLog';
 import { diagnosticLogDir, configPath, screensaverCachePath, serviceExitFlag } from './paths';
 import { hashPin, PinGuard, verifyPin } from './pin';
 import { checkProtections, isKioskShell, winRegQuery, winTaskExists } from './protections';
-import { loadScreensaverSettings, type Screensaver } from './remoteSettings';
+import type { SettingsResult } from './remoteSettings';
+import { initialLocalSaver, parseSaverForm, saverFormState } from './localSaver';
 import { createScreensaverWindow } from './screensaverWindow';
 import { createServiceWindow } from './serviceWindow';
 import { devSnapshot } from './devSnapshot';
@@ -47,6 +48,20 @@ void app.whenReady().then(() => {
   const log = new DiagnosticLog(diagnosticLogDir(), () => [cfg.jellyfin?.password ?? '', cfg.pinHash ?? '']);
   log.write('app.start', `Версия ${app.getVersion()}; ОС ${process.platform} ${process.arch}`);
   app.on('will-quit', () => log.write('app.quit'));
+  let settingsNote: string | undefined;
+  const initialSaver = initialLocalSaver(cfg, screensaverCachePath());
+  if (initialSaver.origin !== 'local') {
+    const migrated = { ...cfg, screensaver: initialSaver.settings };
+    try {
+      saveConfig(configPath(), migrated);
+      cfg = migrated;
+      log.write('settings.migrated', initialSaver.origin === 'cache' ? 'Плейлист и параметры перенесены из старой локальной копии.' : 'Созданы локальные настройки: добавьте ссылку в меню заставки.');
+    } catch {
+      cfg = migrated;
+      settingsNote = 'Локальные настройки пока не записаны на диск. Сохраните их в меню заставки и проверьте права записи.';
+      log.write('settings.save-error', settingsNote, 'error');
+    }
+  }
   const guard = new PinGuard();
   let service: BrowserWindow | null = null;
   let saver: BrowserWindow | null = null;
@@ -103,8 +118,8 @@ void app.whenReady().then(() => {
   }
 
   const save = (next: LocalConfig) => {
+    saveConfig(configPath(), next);
     cfg = next;
-    saveConfig(configPath(), cfg);
   };
   /** Обработчик сервисного окна; требовать вход по PIN — authRequired. */
   const handle = <A extends unknown[], R>(channel: string, authRequired: boolean, fn: (...args: A) => R) =>
@@ -152,6 +167,22 @@ void app.whenReady().then(() => {
       return { ok: false, error: (err as Error).message };
     }
   });
+  handle('service:saver-settings', true, () => ({ ...saverFormState(cfg), note: settingsNote }));
+  handle('service:save-saver-settings', true, (raw: unknown) => {
+    // Не менять авторизацию или список посреди выполняющейся проверки.
+    if (starting || manualTest || alive(saver)) return { ok: false, error: 'Сначала завершите проверку заставки.' };
+    const result = parseSaverForm(raw, cfg);
+    if (!result.ok) return result;
+    try {
+      save(result.config);
+      settingsNote = undefined;
+      log.write('settings.saved', `Локально сохранено источников: ${cfg.screensaver!.sources.length}; простой: ${cfg.screensaver!.idleMinutes} мин.`);
+      return { ok: true };
+    } catch {
+      log.write('settings.save-error', 'Не удалось записать локальные настройки.', 'error');
+      return { ok: false, error: 'Не удалось сохранить настройки на этом компьютере. Проверьте права записи и свободное место.' };
+    }
+  });
   handle('service:jellyfin', true, () => {
     const { internalUrl, externalUrl, user } = cfg.jellyfin ?? {};
     return { internalUrl, externalUrl, user };
@@ -195,7 +226,6 @@ void app.whenReady().then(() => {
   });
 
   // ── Заставка ─────────────────────────────────────────────────────────────
-  let settings: Screensaver | null = null;
   let saverItems: SaverPlaylist | null = null;
   let starting = false;
   let attemptNo = 0;
@@ -209,14 +239,8 @@ void app.whenReady().then(() => {
     if (last) log.write('saver.prepare', last.text, last.level, saverAttempt);
   };
   let manualTest: { owner: BrowserWindow; report: DiagnosticLine[]; resolve: (r: DiagnosticLine[]) => void; abort: AbortController; timer?: ReturnType<typeof setTimeout> } | null = null;
-  const settingsUrl = new URL('data/screensaver.json', cfg.kioskUrl).href;
-  const refreshSettings = async (fetchImpl = fetch) => {
-    const result = await loadScreensaverSettings(fetchImpl, settingsUrl, screensaverCachePath());
-    settings = result.settings;
-    return result;
-  };
-  void refreshSettings();
-  const thresholdSec = () => Number(process.env.KIOSK_DEV_IDLE_SEC) || (settings?.idleMinutes ?? 3) * 60;
+  const refreshSettings = async (): Promise<SettingsResult> => ({ settings: cfg.screensaver!, source: 'local', note: settingsNote });
+  const thresholdSec = () => Number(process.env.KIOSK_DEV_IDLE_SEC) || (cfg.screensaver?.idleMinutes ?? 1) * 60;
 
   function stopSaver(reason = 'Завершение показа или проверки') {
     if (manualTest || alive(saver)) log.write('saver.stop', reason, 'info', saverAttempt);
@@ -293,7 +317,7 @@ void app.whenReady().then(() => {
       }, 120_000);
       const testFetch: typeof fetch = (input, init) => fetch(input, { ...init, signal: AbortSignal.any([test.abort.signal, ...(init?.signal ? [init.signal] : [])]) });
       void prepareSaver({
-        loadSettings: () => refreshSettings(testFetch), jellyfin: cfg.jellyfin, fetch: testFetch, manual: true,
+        loadSettings: refreshSettings, jellyfin: cfg.jellyfin, fetch: testFetch, manual: true,
         progress: lines => {
           if (manualTest !== test) return;
           logProgress(lines);
@@ -343,7 +367,7 @@ void app.whenReady().then(() => {
   });
 
   // Один снимок в минуту позволяет увидеть сбросы простоя, не раздувая журнал каждым опросом.
-  const logIdle = () => log.write('idle.state', `Простой: ${powerMonitor.getSystemIdleTime()} с; порог: ${thresholdSec()} с; включено: ${settings?.enabled ?? 'нет настроек'}; обслуживание: ${alive(service)}; заставка: ${alive(saver)}; подготовка: ${starting}`);
+  const logIdle = () => log.write('idle.state', `Простой: ${powerMonitor.getSystemIdleTime()} с; порог: ${thresholdSec()} с; включено: ${cfg.screensaver?.enabled ?? 'нет настроек'}; обслуживание: ${alive(service)}; заставка: ${alive(saver)}; подготовка: ${starting}`);
   logIdle();
   const idleLogTimer = setInterval(logIdle, 60_000);
   app.on('will-quit', () => clearInterval(idleLogTimer));

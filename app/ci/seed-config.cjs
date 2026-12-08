@@ -11,3 +11,4 @@ writeFileSync(join(dir, 'config.json'), JSON.stringify({
   kioskUrl: 'https://kiosk.339933.net/', pinHash,
   jellyfin: { internalUrl: 'http://127.0.0.1:18996', user: 'ci-kiosk', password: 'ci-fake-password' },
 }));
+writeFileSync(join(dir, 'screensaver-cache.json'), JSON.stringify({ enabled: false, idleMinutes: 1, muted: true, sources: [{ itemId: 'b'.repeat(32) }] }));
