@@ -26,9 +26,9 @@ export async function prepareSaver(o: {
     if (!s.sources.length) { add('error', 'Не выбрано ни одного видео или плейлиста. Добавьте ссылку в «Заставка: настройки» на этом компьютере.'); return { report }; }
     if (!o.jellyfin) { add('error', 'Доступ к Jellyfin не настроен. Откройте «Заставка: настройки», введите адрес, логин и пароль, затем сохраните.'); return { report }; }
     const jf = new JellyfinClient({ ...o.jellyfin, fetch: o.fetch });
-    stage = 'Подключение к Jellyfin'; add('info', 'Проверяем внутренний и запасной адреса Jellyfin…');
+    stage = 'Подключение к Jellyfin'; add('info', 'Проверяем основной и запасной адреса Jellyfin…');
     const base = await jf.resolveBase();
-    add('ok', base === o.jellyfin.internalUrl.replace(/\/+$/, '') ? 'Jellyfin доступен по внутреннему адресу.' : 'Jellyfin доступен по внешнему запасному адресу.');
+    add('ok', base === o.jellyfin.internalUrl.replace(/\/+$/, '') ? 'Jellyfin доступен по основному адресу.' : 'Jellyfin доступен по запасному адресу.');
     stage = 'Вход в Jellyfin'; add('info', 'Проверяем логин и пароль…'); await jf.login(); add('ok', 'Вход в Jellyfin выполнен.');
     stage = 'Получение видео'; add('info', 'Получаем видео из выбранных источников…');
     const items = await jf.expand(s.sources.map(x => x.itemId));

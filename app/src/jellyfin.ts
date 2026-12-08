@@ -54,7 +54,7 @@ export class JellyfinClient {
         /* следующий адрес */
       }
     }
-    throw new JellyfinError('Jellyfin недоступен ни по внутреннему, ни по внешнему адресу');
+    throw new JellyfinError('Jellyfin недоступен ни по основному, ни по запасному адресу');
   }
 
   async login(): Promise<void> {
