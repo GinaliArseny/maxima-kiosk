@@ -6,6 +6,16 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
 if (process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32') throw Error('Windows CI only');
+async function dismissVideo(page) {
+  const closed = page.waitForEvent('close');
+  try { await page.mouse.click(200, 200); }
+  catch (err) {
+    // pointerdown закрывает окно раньше mouseup; это ожидаемый результат касания.
+    if (!String(err.message).includes('Target page, context or browser has been closed')) throw err;
+  }
+  await closed;
+}
+
 const media = readFileSync(join(__dirname, '../tests/fixtures/saver.webm'));
 let badVideo = false;
 const server = createServer((req, res) => {
@@ -77,7 +87,7 @@ const server = createServer((req, res) => {
     // Реальный декодер должен сдвинуть currentTime. Никаких поддельных playing-событий.
     await video.waitForFunction(() => document.querySelector('#fg').currentTime > 0.3, null, { timeout: 20000 });
     await video.screenshot({ path: 'shots/6-video-preview.png' });
-    await video.mouse.click(200, 200);
+    await dismissVideo(video);
     await service.getByRole('heading', { name: 'Результат проверки заставки' }).waitFor();
     assert.match(await service.locator('body').innerText(), /Воспроизведение началось/);
     assert.match(await service.locator('body').innerText(), /Автозапуск выключен/);
@@ -111,9 +121,7 @@ const server = createServer((req, res) => {
     await app.evaluate(() => { globalThis.__ciMode = 'auto'; globalThis.__ciIdle = 61; });
     const autoVideo = await autoWindow;
     await autoVideo.waitForFunction(() => document.querySelector('#fg').currentTime > 0.3, null, { timeout: 20000 });
-    const autoClosed = autoVideo.waitForEvent('close');
-    await autoVideo.mouse.click(200, 200);
-    await autoClosed;
+    await dismissVideo(autoVideo);
     await app.evaluate(async ({ BrowserWindow, app }) => {
       globalThis.__ciIdle = 0;
       const mainWindow = globalThis.__ciMainId ? BrowserWindow.fromId(globalThis.__ciMainId) : BrowserWindow.getAllWindows()[0];
