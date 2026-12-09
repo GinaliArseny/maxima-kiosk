@@ -7,11 +7,26 @@ param(
   [Parameter(Mandatory)] [string] $NewInstaller,
   [Parameter(Mandatory)] [string] $NewVersion,
   [string] $IntermediateInstaller,
-  [string] $OldVersion = '0.2.1',
+  [string] $OldVersion = '0.2.2',
   [string] $ShotsDir = "$PWD\shots"
 )
 $ErrorActionPreference = 'Stop'
 $exe = 'C:\Program Files\MaximaKiosk\MaximaKiosk.exe'
+$shortcutName = 'Киоск «Максима».lnk'
+$desktopLink = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $shortcutName
+$menuLink = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $shortcutName
+function Assert-Shortcuts {
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($path in @($desktopLink, $menuLink)) {
+    if (-not (Test-Path -LiteralPath $path)) { throw "Нет ярлыка: $path" }
+    $link = $shell.CreateShortcut($path)
+    if ($link.TargetPath -ne $exe -or $link.Arguments -ne '') { throw "Неверная цель или аргументы ярлыка: $path" }
+    if (-not (Test-Path -LiteralPath $link.TargetPath)) { throw "Ярлык ведёт в отсутствующий EXE: $path" }
+    if ($link.IconLocation -notlike "$exe,*") { throw "Неверная иконка ярлыка: $path" }
+    Write-Host "  ярлык проверен: $path -> $($link.TargetPath)"
+  }
+}
+
 New-Item -ItemType Directory -Force $ShotsDir | Out-Null
 
 function Installed-Version {
@@ -36,8 +51,21 @@ function Install([string] $installer) {
 
 Write-Host '── 1. Старая версия, программа закрыта → новая поверх'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Только одноразовый runner CI' }
+Write-Host '── 0. Чистая установка: общие ярлыки рабочего стола и меню Пуск'
+Install $NewInstaller
+Assert-Shortcuts
+if (Kiosk-Running) { throw 'Установщик не должен сам запускать киоск' }
+$uninstaller = 'C:\Program Files\MaximaKiosk\Uninstall MaximaKiosk.exe'
+$p = Start-Process $uninstaller -ArgumentList '/S','/allusers' -PassThru -Wait
+if ($p.ExitCode -ne 0) { throw 'Тестовая деинсталляция не завершилась успешно' }
+# NSIS продолжает удаление из временной копии. Ожидаем завершения, а не фиксированную задержку.
+$deadline = (Get-Date).AddSeconds(45)
+while ((Test-Path $uninstaller) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+if (Test-Path $uninstaller) { throw 'Тестовая деинсталляция не завершилась за 45 секунд' }
 Install $OldInstaller
 if ((Installed-Version) -ne $OldVersion) { throw "Не установилась настоящая версия $OldVersion" }
+# Состояние пользователя: у старой версии нет ни одного ярлыка.
+foreach ($path in @($desktopLink, $menuLink)) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
 node ./ci/seed-config.cjs
 if ($LASTEXITCODE -ne 0) { throw 'Не удалось подготовить настройки' }
 $config = "$env:ProgramData\MaximaKiosk\config.json"
@@ -56,18 +84,22 @@ Install $NewInstaller
 $v = Installed-Version
 Write-Host "  стоит: $v"
 if ($v -ne $NewVersion) { throw "обновление при закрытой программе не встало: стоит $v, ждали $NewVersion" }
+Assert-Shortcuts
 
 Write-Host '── 2. Переустановка поверх ЗАПУЩЕННОЙ программы'
 Start-Process $exe
 Start-Sleep 15
 if (-not (Kiosk-Running)) { throw 'программа не запустилась' }
 Shot '1-running-before-reinstall'
+# Переустановка должна восстановить потерянные ярлыки и у текущей версии.
+foreach ($path in @($desktopLink, $menuLink)) { Remove-Item -LiteralPath $path -Force }
 Install $NewInstaller
+Assert-Shortcuts
 if ((Installed-Version) -ne $NewVersion) { throw 'переустановка поверх запущенной не встала' }
 if (Kiosk-Running) { throw 'после переустановки осталась работать старая копия' }
 
-Write-Host '── 3. Запуск и аварийная комбинация'
-Start-Process $exe
+Write-Host '── 3. Запуск через ярлык рабочего стола и аварийная комбинация'
+Start-Process -FilePath $desktopLink
 Start-Sleep 20
 if (-not (Kiosk-Running)) { throw 'программа не запустилась после обновления' }
 Shot '2-running'
@@ -80,4 +112,4 @@ Assert-Identity
 node ./ci/screensaver-smoke.cjs
 if ($LASTEXITCODE -ne 0) { throw 'Проверка диагностики заставки не прошла' }
 Assert-Identity
-Write-Host "✓ Обновление с $OldVersion, сохранение настроек, выход и проверка заставки прошли"
+Write-Host "✓ Обновление с $OldVersion, ярлыки, запуск с рабочего стола, сохранение настроек, выход и проверка заставки прошли"

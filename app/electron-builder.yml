@@ -21,7 +21,8 @@ nsis:
   oneClick: false
   perMachine: true
   allowToChangeInstallationDirectory: false
-  createDesktopShortcut: false
+  # Восстанавливать ярлык и при обновлении старой установки без ярлыка.
+  createDesktopShortcut: always
   createStartMenuShortcut: true
   shortcutName: Киоск «Максима»
   # Не запускать после установки: под администратором окно на весь экран без PIN не закрыть.

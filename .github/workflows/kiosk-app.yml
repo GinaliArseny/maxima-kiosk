@@ -50,16 +50,16 @@ jobs:
           npx electron-builder --win nsis --x64 --publish never "-c.win.signAndEditExecutable=true"
 
 
-      - name: Настоящий установщик 0.2.1 для проверки обновления
+      - name: Настоящий установщик 0.2.2 для проверки обновления
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download app-v0.2.1 --repo GinaliArseny/maxima-kiosk --pattern MaximaKiosk-Setup-0.2.1.exe --dir app/old
-          if ((Get-FileHash app/old/MaximaKiosk-Setup-0.2.1.exe -Algorithm SHA256).Hash -ne '1BA2A05F611927BFA09D691B6265C26FE0AB15AB34A707EBF60306206ABF2878') { throw 'Контрольная сумма 0.2.1 не совпала' }
+          gh release download app-v0.2.2 --repo GinaliArseny/maxima-kiosk --pattern MaximaKiosk-Setup-0.2.2.exe --dir app/old
+          if ((Get-FileHash app/old/MaximaKiosk-Setup-0.2.2.exe -Algorithm SHA256).Hash -ne 'B8F08A125B70989CE0A6CB5AB82CC13C1498BB4AE8CEE84EC5398D00864DE948') { throw 'Контрольная сумма 0.2.2 не совпала' }
 
       - name: Проверка на Windows — обновление, локальная настройка и запуск
         working-directory: app
-        run: ./ci/smoke.ps1 -OldInstaller (Resolve-Path old/MaximaKiosk-Setup-0.2.1.exe) -NewInstaller (Resolve-Path release/MaximaKiosk-Setup-${{ steps.ver.outputs.version }}.exe) -NewVersion ${{ steps.ver.outputs.version }}
+        run: ./ci/smoke.ps1 -OldInstaller (Resolve-Path old/MaximaKiosk-Setup-0.2.2.exe) -NewInstaller (Resolve-Path release/MaximaKiosk-Setup-${{ steps.ver.outputs.version }}.exe) -NewVersion ${{ steps.ver.outputs.version }}
 
       - name: Снимки экрана
         if: always()
@@ -79,4 +79,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME "app/release/MaximaKiosk-Setup-${{ steps.ver.outputs.version }}.exe" deploy/kiosk-update-0.2.2.md --title "Программа-киоск ${{ steps.ver.outputs.version }}" --notes "Настройки заставки целиком в EXE после PIN: Jellyfin, ссылки, время простоя, Сохранить и проверить. Плейлист из старого локального кэша переносится автоматически. Обновление поверх 0.2.1. Без автозапуска и скриптов."
+          gh release create $env:GITHUB_REF_NAME "app/release/MaximaKiosk-Setup-${{ steps.ver.outputs.version }}.exe" deploy/kiosk-update-0.2.3.md --title "Программа-киоск ${{ steps.ver.outputs.version }}" --notes "Ярлык Киоск «Максима» на рабочем столе и в меню Пуск для всех пользователей. Восстановление ярлыков при обновлении. Проверены чистая установка, обновление с 0.2.2, переустановка и запуск через ярлык. PIN и Jellyfin сохраняются. Без автозапуска."

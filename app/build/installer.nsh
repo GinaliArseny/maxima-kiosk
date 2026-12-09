@@ -17,3 +17,12 @@
     Sleep 2000
   ${endIf}
 !macroend
+
+; У прежних версий ярлыка могло не быть. keepShortcuts сохраняет это отсутствие
+; при обновлении, поэтому запись в общем меню «Пуск» восстанавливаем явно.
+!macro customInstall
+  !insertmacro createMenuDirectory
+  CreateShortCut "$newStartMenuLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+  WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+  System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+!macroend
