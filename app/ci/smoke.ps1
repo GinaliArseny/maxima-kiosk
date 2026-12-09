@@ -22,7 +22,9 @@ function Assert-Shortcuts {
     $artifactName = if ($path -eq $desktopLink) { 'desktop-shortcut.lnk' } else { 'startmenu-shortcut.lnk' }
     Copy-Item -LiteralPath $path -Destination (Join-Path $ShotsDir $artifactName) -Force
     Write-Host ("Shortcut size={0}; executable exists={1}" -f (Get-Item -LiteralPath $path).Length, (Test-Path -LiteralPath $exe))
-    $link = $shell.CreateShortcut($path)
+    # WScript.Shell uses the legacy code page for the link filename.
+    # Read an identical ASCII-named copy; launch the original Unicode path below.
+    $link = $shell.CreateShortcut((Join-Path $ShotsDir $artifactName))
     Write-Host ("Shortcut target=[{0}] arguments=[{1}] icon=[{2}] expected=[{3}]" -f $link.TargetPath, $link.Arguments, $link.IconLocation, $exe)
     if ($link.TargetPath -ne $exe -or [string]$link.Arguments -ne '') { throw "Неверная цель или аргументы ярлыка: $path" }
     if (-not (Test-Path -LiteralPath $link.TargetPath)) { throw "Ярлык ведёт в отсутствующий EXE: $path" }
