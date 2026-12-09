@@ -22,7 +22,9 @@
 ; при обновлении, поэтому запись в общем меню «Пуск» восстанавливаем явно.
 !macro customInstall
   !insertmacro createMenuDirectory
-  CreateShortCut "$newStartMenuLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
-  WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+  SetOutPath "$INSTDIR"
+  ; Explicit final shortcuts: no dependency on preserved links from older builds.
+  CreateShortCut "$newStartMenuLink" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 "" "" "${APP_DESCRIPTION}"
+  CreateShortCut "$newDesktopLink" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 "" "" "${APP_DESCRIPTION}"
   System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
 !macroend

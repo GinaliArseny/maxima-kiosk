@@ -19,6 +19,9 @@ function Assert-Shortcuts {
   $shell = New-Object -ComObject WScript.Shell
   foreach ($path in @($desktopLink, $menuLink)) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Нет ярлыка: $path" }
+    $artifactName = if ($path -eq $desktopLink) { 'desktop-shortcut.lnk' } else { 'startmenu-shortcut.lnk' }
+    Copy-Item -LiteralPath $path -Destination (Join-Path $ShotsDir $artifactName) -Force
+    Write-Host ("Shortcut size={0}; executable exists={1}" -f (Get-Item -LiteralPath $path).Length, (Test-Path -LiteralPath $exe))
     $link = $shell.CreateShortcut($path)
     Write-Host ("Shortcut target=[{0}] arguments=[{1}] icon=[{2}] expected=[{3}]" -f $link.TargetPath, $link.Arguments, $link.IconLocation, $exe)
     if ($link.TargetPath -ne $exe -or [string]$link.Arguments -ne '') { throw "Неверная цель или аргументы ярлыка: $path" }
