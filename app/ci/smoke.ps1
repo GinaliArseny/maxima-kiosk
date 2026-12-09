@@ -20,7 +20,8 @@ function Assert-Shortcuts {
   foreach ($path in @($desktopLink, $menuLink)) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Нет ярлыка: $path" }
     $link = $shell.CreateShortcut($path)
-    if ($link.TargetPath -ne $exe -or $link.Arguments -ne '') { throw "Неверная цель или аргументы ярлыка: $path" }
+    Write-Host ("Shortcut target=[{0}] arguments=[{1}] icon=[{2}] expected=[{3}]" -f $link.TargetPath, $link.Arguments, $link.IconLocation, $exe)
+    if ($link.TargetPath -ne $exe -or [string]$link.Arguments -ne '') { throw "Неверная цель или аргументы ярлыка: $path" }
     if (-not (Test-Path -LiteralPath $link.TargetPath)) { throw "Ярлык ведёт в отсутствующий EXE: $path" }
     if ($link.IconLocation -notlike "$exe,*") { throw "Неверная иконка ярлыка: $path" }
     Write-Host "  ярлык проверен: $path -> $($link.TargetPath)"
