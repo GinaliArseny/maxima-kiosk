@@ -60,8 +60,8 @@ $p = Start-Process $uninstaller -ArgumentList '/S','/allusers' -PassThru -Wait
 if ($p.ExitCode -ne 0) { throw 'Тестовая деинсталляция не завершилась успешно' }
 # NSIS продолжает удаление из временной копии. Ожидаем завершения, а не фиксированную задержку.
 $deadline = (Get-Date).AddSeconds(45)
-while ((Test-Path $uninstaller) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-if (Test-Path $uninstaller) { throw 'Тестовая деинсталляция не завершилась за 45 секунд' }
+while (((Test-Path $uninstaller) -or (Installed-Version)) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+if ((Test-Path $uninstaller) -or (Installed-Version)) { throw 'Тестовая деинсталляция не завершилась за 45 секунд' }
 Install $OldInstaller
 if ((Installed-Version) -ne $OldVersion) { throw "Не установилась настоящая версия $OldVersion" }
 # Состояние пользователя: у старой версии нет ни одного ярлыка.
@@ -109,6 +109,8 @@ Start-Sleep 5
 Shot '3-after-emergency'
 if (Kiosk-Running) { throw 'Ctrl+Alt+Shift+Q не закрыл программу' }
 Assert-Identity
+$updated = Get-Content $config -Raw | ConvertFrom-Json
+if (($updated.screensaver | ConvertTo-Json -Depth 5 -Compress) -ne ($original.screensaver | ConvertTo-Json -Depth 5 -Compress)) { throw 'Local playlist changed during upgrade' }
 node ./ci/screensaver-smoke.cjs
 if ($LASTEXITCODE -ne 0) { throw 'Проверка диагностики заставки не прошла' }
 Assert-Identity
